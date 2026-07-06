@@ -1,0 +1,137 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<title>Астролябия · ResearchOS 2</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+ body{margin:0;background:#04050c;color:#cdd8ef;font-family:'Avenir Next',Avenir,Helvetica,sans-serif;min-height:100vh}
+ #stars{position:fixed;inset:0;z-index:0}
+ main{position:relative;z-index:1;max-width:1080px;margin:0 auto;padding:30px 26px 60px}
+ h1{font-size:16px;letter-spacing:.45em;font-weight:600;color:#e8eeff;margin:0;display:inline-block}
+ .sub{font-size:10.5px;letter-spacing:.14em;color:#5c6d8f;margin:6px 0 18px}
+ nav{float:right}
+ nav button{background:none;border:1px solid #2b3a5e;color:#8fa3c8;border-radius:9px;padding:5px 14px;
+   margin-left:6px;font-size:11px;letter-spacing:.12em;cursor:pointer}
+ nav button.on{color:#e8eeff;border-color:#7fa8ff;background:#141c34}
+ #cap{width:100%;box-sizing:border-box;background:rgba(12,17,34,.92);border:1px solid #2b3a5e;
+   border-radius:12px;color:#e8eeff;padding:14px 16px;font-size:15px;outline:none;margin-bottom:16px}
+ #cap:focus{border-color:#7fa8ff;box-shadow:0 0 18px rgba(127,168,255,.15)}
+ .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+ .card{background:rgba(10,14,28,.84);border:1px solid #1d2946;border-radius:12px;padding:15px 17px;
+   border-top:2px solid var(--acc,#7fa8ff)}
+ .card.wide{grid-column:1/-1}
+ .ct{font-size:10.5px;letter-spacing:.3em;color:var(--acc,#7fa8ff);margin-bottom:9px;font-weight:600}
+ .it{font-size:14px;color:#fff;font-weight:600;margin:3px 0 2px}
+ .in{font-size:12px;color:#8fa3c8;line-height:1.5;margin:3px 0}
+ .dl{font-size:12px;color:#d9c48a;margin:4px 0;line-height:1.45}
+ .pill{font-size:9.5px;color:#a8bce6;background:#141c34;border:1px solid #2b3a5e;border-radius:9px;padding:2px 8px}
+ .row{display:flex;align-items:flex-start;gap:8px;margin:5px 0}
+ .row input[type=checkbox]{accent-color:#7fa8ff;margin-top:2px}
+ .btn{background:#141c34;border:1px solid #2b3a5e;color:#a8bce6;border-radius:8px;
+   padding:2px 10px;font-size:10.5px;cursor:pointer}
+ .btn:hover{border-color:#7fa8ff;color:#fff}
+ #const{width:100%;height:120px}
+ .flash{animation:fl 1.2s}@keyframes fl{0%{box-shadow:0 0 30px rgba(127,168,255,.6)}100%{}}
+ .soon{opacity:.55;text-align:center;padding:50px;font-size:13px;letter-spacing:.2em}
+</style>
+<canvas id="stars"></canvas>
+<main>
+ <nav><button data-v="m">УТРО</button><button data-v="e">ВЕЧЕР</button><button data-v="w">НЕДЕЛЯ</button>
+  <button onclick="location.href='/orbit'">✦ КАРТА</button></nav>
+ <h1>АСТРОЛЯБИЯ</h1>
+ <div class="sub">RESEARCH OS 2 · PER ASPERA AD ASTRA · <span id="gen"></span></div>
+ <div id="view"></div>
+</main>
+<script>
+let S=null, VIEW=null;
+const $=q=>document.querySelector(q);
+const esc=s=>(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function card(t,b,a,w){return `<div class="card${w?' wide':''}" style="--acc:${a}"><div class="ct">${t}</div>${b}</div>`}
+
+async function api(p,body){const r=await fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify(body)});const j=await r.json();if(!r.ok){alert(j.error||'ошибка');throw j}return j}
+async function load(){S=await (await fetch('/api/state')).json();$('#gen').textContent='ОБНОВЛЕНО '+S.generated;render()}
+
+function autoView(){const h=new Date().getHours();return h<12?'m':(h>=17?'e':'m')}
+function setView(v){VIEW=v;document.querySelectorAll('nav button[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));render()}
+
+function vMorning(){
+ const items=S.items.slice(0,3).map(i=>`<div style="margin-bottom:10px"><span class="pill">${esc(i.prio)} · ${esc(i.state)}</span>
+   <div class="it">${esc(i.label)}</div><div class="in">${esc(i.next).slice(0,180)}</div></div>`).join('')||'<div class="in">нет живых пунктов</div>';
+ const dls=S.deadlines.slice(0,6).map(d=>`<div class="dl">${esc(d).slice(0,150)}</div>`).join('')||'<div class="in">нет</div>';
+ const top=S.items[0];const proj=top?bestProject(top.label):null;
+ return `<input id="cap" placeholder="inbox: что у тебя в голове — Enter, и работай дальше">
+  <div class="grid">
+   ${card('ГЛАВНОЕ СЕЙЧАС',items,'#7fa8ff',true)}
+   ${card('ДЕДЛАЙНЫ',dls,'#d9b44a')}
+   ${card('СТАВКИ БЕЗ ИСХОДА',wagersHtml(true),'#4dd0c4')}
+   ${card('СОЗВЕЗДИЕ ДНЯ','<canvas id="const"></canvas>','#c77fff',true)}
+  </div>`}
+
+function vEvening(){
+ const inbox=S.inbox.map(x=>`<div class="row"><input type="checkbox" ${x.done?'checked':''} onchange="api('/api/inbox/toggle',{index:${x.i}}).then(load)">
+   <div class="in" style="${x.done?'text-decoration:line-through;opacity:.5':''}">${esc(x.text)}</div></div>`).join('')||'<div class="in">пусто</div>';
+ return `<div class="grid">
+   ${card('СТАВКИ — РАЗРЕШИ',wagersHtml(true,true),'#4dd0c4',true)}
+   ${card('ИНБОКС — РАЗБОР',inbox,'#8fd07f',true)}
+   ${card('ЧТО СДВИНУЛОСЬ СЕГОДНЯ','<div class="in">коммиты по репозиториям — фаза 2</div>','#c77fff',true)}
+  </div>`}
+
+function vWeek(){
+ const bn=S.index.bottlenecks.map(b=>`<div class="in">▸ ${esc(b).slice(0,220)}</div>`).join('')||'<div class="in">нет</div>';
+ const fl=S.index.flagged.map(f=>`<div class="in">◆ ${esc(f).slice(0,160)}</div>`).join('')||'<div class="in">нет</div>';
+ return `<div class="grid">
+   ${card('УЗКИЕ МЕСТА',bn,'#c77fff')}
+   ${card('РЕШЕНИЯ ЗА ТОБОЙ',fl,'#ff8f7f')}
+   ${card('ПАНОРАМА СОЗВЕЗДИЙ','<canvas id="const" style="height:260px"></canvas>','#7fa8ff',true)}
+   ${card('СОСТОЯНИЕ ПРОЕКТОВ','<div class="in">карточки проектов — фаза 2</div>','#8fd07f',true)}
+  </div>`}
+
+function wagersHtml(pendingOnly,withBtn){
+ const ws=S.wagers.filter(w=>!pendingOnly||w.pending);
+ return ws.map(w=>`<div class="row"><div class="in" style="flex:1"><b>${esc(w.wager).slice(0,90)}</b> — ${esc(w.conf)}
+   ${w.pending?'':' → <i>'+esc(w.actual).slice(0,60)+'</i>'}</div>
+   ${w.pending&&withBtn?`<button class="btn" onclick="resolveW(${w.i})">разрешить</button>`:''}</div>`).join('')
+   ||'<div class="in">нет</div>'}
+async function resolveW(i){const a=prompt('Что вышло на самом деле?');if(a===null)return;
+ const d=prompt('Дельта/урок (можно пусто)')||'';await api('/api/wager/resolve',{index:i,actual:a,delta:d});load()}
+
+function bestProject(label){const ps=S.constellations.projects||[];
+ return ps.find(p=>label&&label.toLowerCase().includes((p.match||'').toLowerCase()))||ps[0]}
+
+function drawConst(){const c=$('#const');if(!c)return;const x=c.getContext('2d');
+ const W=c.width=c.offsetWidth,H=c.height=c.offsetHeight;
+ const ps=(VIEW==='w')?(S.constellations.projects||[]):[bestProject((S.items[0]||{}).label)].filter(Boolean);
+ const rowH=H/Math.max(ps.length,1);
+ ps.forEach((p,pi)=>{const y0=rowH*pi+rowH/2,n=p.stars.length;
+  x.fillStyle='#8fa3c8';x.font='10px Avenir Next';x.fillText(p.name_ru||p.id,8,y0-rowH/2+14);
+  const pts=p.stars.map((s,i)=>({x:60+(W-120)*i/Math.max(n-1,1),y:y0+Math.sin(i*1.7+pi)*rowH*0.18,s}));
+  x.strokeStyle='rgba(127,168,255,.25)';x.beginPath();pts.forEach((q,i)=>i?x.lineTo(q.x,q.y):x.moveTo(q.x,q.y));x.stroke();
+  let nextIdx=pts.findIndex(q=>!q.s.done);
+  pts.forEach((q,i)=>{const done=q.s.done,last=i===n-1,pulse=(i===nextIdx);
+   x.shadowColor='#7fa8ff';x.shadowBlur=done?12:(pulse?16:0);
+   x.fillStyle=done?'#e8eeff':(pulse?'#7fa8ff':'rgba(140,160,210,.35)');
+   x.beginPath();x.arc(q.x,q.y,last?6:(done?4:3.2),0,6.28);x.fill();x.shadowBlur=0;
+   x.fillStyle=done?'#8fa3c8':'#5c6d8f';x.font='9.5px Avenir Next';
+   const t=(q.s.label||'').slice(0,22);x.fillText(t,q.x-x.measureText(t).width/2,q.y+16)});
+  (p.terniya||[]).forEach((g,i)=>{x.fillStyle='rgba(255,120,110,.7)';x.font='10px monospace';
+   x.fillText('✕ '+g,W-150,y0-rowH/2+14+i*12)})})}
+
+function render(){
+ $('#view').innerHTML=VIEW==='m'?vMorning():(VIEW==='e'?vEvening():vWeek());
+ const cap=$('#cap');if(cap){cap.addEventListener('keydown',async e=>{
+  if(e.key==='Enter'&&cap.value.trim()){const v=cap.value.replace(/^inbox:\s*/i,'');
+   await api('/api/inbox',{text:v});cap.value='';cap.classList.add('flash');
+   setTimeout(()=>cap.classList.remove('flash'),1200);load()}})}
+ drawConst()}
+
+document.querySelectorAll('nav button[data-v]').forEach(b=>b.onclick=()=>setView(b.dataset.v));
+// starfield
+const sc=$('#stars'),sx=sc.getContext('2d');let SW,SH;
+function rs(){SW=sc.width=innerWidth;SH=sc.height=innerHeight}rs();addEventListener('resize',()=>{rs();drawConst()});
+const ST=[...Array(150)].map(()=>({a:Math.random()*6.28,r:60+Math.random()*Math.max(innerWidth,innerHeight)*.7,
+ s:.0003+Math.random()*.0008,z:Math.random()*1.3+.3,t:Math.random()*6.28}));
+(function dd(){sx.clearRect(0,0,SW,SH);ST.forEach(s=>{s.a+=s.s;
+ const px=SW*.5+Math.cos(s.a)*s.r,py=SH*.12+Math.sin(s.a)*s.r*.45;
+ sx.globalAlpha=.22+.3*Math.sin(s.t+=.02);sx.fillStyle='#7fa8ff';
+ sx.beginPath();sx.arc(px,py,s.z,0,6.28);sx.fill()});requestAnimationFrame(dd)})();
+VIEW=autoView();setView(VIEW);load();setInterval(load,90000);
+</script></html>
